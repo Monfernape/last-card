@@ -1,26 +1,214 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* Base colors - Dark mode default */
+  --background: #0a0a0a;
+  --foreground: #ededed;
+
+  /* Surface colors */
+  --surface: #141414;
+  --surface-elevated: #1a1a1a;
+  --surface-overlay: rgba(0, 0, 0, 0.8);
+
+  /* Border colors */
+  --border: #262626;
+  --border-subtle: #1f1f1f;
+
+  /* Suit colors */
+  --hearts: #ef4444;
+  --hearts-glow: rgba(239, 68, 68, 0.4);
+  --diamonds: #f97316;
+  --diamonds-glow: rgba(249, 115, 22, 0.4);
+  --clubs: #10b981;
+  --clubs-glow: rgba(16, 185, 129, 0.4);
+  --spades: #8b5cf6;
+  --spades-glow: rgba(139, 92, 246, 0.4);
+
+  /* Game state colors */
+  --success: #22c55e;
+  --warning: #eab308;
+  --danger: #ef4444;
+  --info: #3b82f6;
+
+  /* Card colors */
+  --card-bg: #ffffff;
+  --card-red: #dc2626;
+  --card-black: #171717;
+
+  /* Active suit - dynamically set via JS */
+  --active-suit: var(--spades);
+  --active-suit-glow: var(--spades-glow);
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-surface-elevated: var(--surface-elevated);
+  --color-surface-overlay: var(--surface-overlay);
+  --color-border: var(--border);
+  --color-border-subtle: var(--border-subtle);
+
+  /* Suit colors */
+  --color-hearts: var(--hearts);
+  --color-diamonds: var(--diamonds);
+  --color-clubs: var(--clubs);
+  --color-spades: var(--spades);
+
+  /* State colors */
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-info: var(--info);
+
+  /* Active suit */
+  --color-active: var(--active-suit);
+  --color-active-glow: var(--active-suit-glow);
+
+  /* Card */
+  --color-card-bg: var(--card-bg);
+  --color-card-red: var(--card-red);
+  --color-card-black: var(--card-black);
+
+  /* Fonts */
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --font-heading: var(--font-space-grotesk);
+
+  /* Animations */
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+/* Light mode override (optional) */
+@media (prefers-color-scheme: light) {
+  :root.light-mode {
+    --background: #fafafa;
+    --foreground: #171717;
+    --surface: #ffffff;
+    --surface-elevated: #f5f5f5;
+    --border: #e5e5e5;
+    --border-subtle: #f0f0f0;
   }
+}
+
+/* Global styles */
+* {
+  box-sizing: border-box;
+}
+
+html {
+  color-scheme: dark;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans), system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+}
+
+/* Headings use Space Grotesk for game-like feel */
+h1, h2, h3, h4, h5, h6, .font-heading {
+  font-family: var(--font-heading), var(--font-sans), system-ui, sans-serif;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+/* Prevent pull-to-refresh and overscroll on mobile */
+html, body {
+  overscroll-behavior: none;
+}
+
+/* Hide scrollbar but allow scrolling */
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}
+
+/* Safe area padding for mobile - ensures minimum padding + safe area */
+.safe-area-inset-bottom {
+  padding-bottom: max(2rem, env(safe-area-inset-bottom, 2rem));
+}
+
+.safe-area-inset-top {
+  padding-top: max(1rem, env(safe-area-inset-top, 1rem));
+}
+
+/* Touch action utilities */
+.touch-pan-y {
+  touch-action: pan-y;
+}
+
+.touch-none {
+  touch-action: none;
+}
+
+/* Disable text selection on game elements */
+.select-none {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Glow effects */
+.glow-hearts {
+  box-shadow: 0 0 20px var(--hearts-glow), 0 0 40px var(--hearts-glow);
+}
+
+.glow-diamonds {
+  box-shadow: 0 0 20px var(--diamonds-glow), 0 0 40px var(--diamonds-glow);
+}
+
+.glow-clubs {
+  box-shadow: 0 0 20px var(--clubs-glow), 0 0 40px var(--clubs-glow);
+}
+
+.glow-spades {
+  box-shadow: 0 0 20px var(--spades-glow), 0 0 40px var(--spades-glow);
+}
+
+.glow-active {
+  box-shadow: 0 0 20px var(--active-suit-glow), 0 0 40px var(--active-suit-glow);
+}
+
+/* Pulse animation for turn indicator */
+@keyframes pulse-glow {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.7;
+    transform: scale(1.02);
+  }
+}
+
+.animate-pulse-glow {
+  animation: pulse-glow 2s ease-in-out infinite;
+}
+
+/* Shake animation for penalties */
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  10%, 30%, 50%, 70%, 90% { transform: translateX(-4px); }
+  20%, 40%, 60%, 80% { transform: translateX(4px); }
+}
+
+.animate-shake {
+  animation: shake 0.5s ease-in-out;
+}
+
+/* Card flip animation base */
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+.backface-hidden {
+  backface-visibility: hidden;
 }
