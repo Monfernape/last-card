@@ -7,6 +7,7 @@ import { Deck3D } from './Deck3D';
 import { DiscardPile3D } from './DiscardPile3D';
 import { CameraRig } from './CameraRig';
 import { PenaltyReaction3D } from './PenaltyReaction3D';
+import { PlayIndicator3D } from './PlayIndicator3D';
 import { Card as CardType, Suit } from '@/lib/types';
 
 interface Game3DSceneProps {
@@ -15,11 +16,13 @@ interface Game3DSceneProps {
   deckCount: number;
   selectedCardId?: string | null;
   activeSuit?: Suit | null;
+  direction?: 1 | -1;
   isMyTurn: boolean;
   cameraShake?: boolean;
   penaltyIntensity?: number;
   penaltyActive?: boolean;
   isDealing?: boolean;
+  turnStartTime?: number;
   onCardClick?: (card: CardType) => void;
   onDeckClick?: () => void;
   canPlayCard?: (card: CardType) => boolean;
@@ -57,11 +60,13 @@ export function Game3DScene({
   deckCount,
   selectedCardId,
   activeSuit,
+  direction = 1,
   isMyTurn,
   cameraShake = false,
   penaltyIntensity = 0,
   penaltyActive = false,
   isDealing = false,
+  turnStartTime = 0,
   onCardClick,
   onDeckClick,
   canPlayCard,
@@ -109,6 +114,15 @@ export function Game3DScene({
           isMyTurn={isMyTurn}
         />
 
+        {/* Play indicator (center) - shows required suit/rank, direction, and timer */}
+        <PlayIndicator3D
+          topCard={discardPile[discardPile.length - 1]}
+          activeSuit={activeSuit ?? null}
+          direction={direction}
+          isMyTurn={isMyTurn}
+          turnStartTime={turnStartTime}
+        />
+
         {/* Discard pile (right) */}
         <DiscardPile3D
           cards={discardPile}
@@ -127,14 +141,14 @@ export function Game3DScene({
         isDealing={isDealing}
       />
 
-      {/* 3D Penalty Reactions - emojis flying around */}
-      <PenaltyReaction3D
+      {/* 3D Penalty Reactions - disabled for cleaner experience */}
+      {/* <PenaltyReaction3D
         key={penaltyTriggerId.current}
         active={showPenaltyReaction}
         intensity={Math.max(2, Math.ceil(penaltyIntensity * 8))}
         targetPosition={[0, 0.5, 2]}
         onComplete={handlePenaltyComplete}
-      />
+      /> */}
     </GameCanvas>
   );
 }

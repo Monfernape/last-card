@@ -10,6 +10,8 @@ type GameEvent =
   | 'cardDraw'
   | 'cardSelect'
   | 'penalty'
+  | 'aceOfSpadesPenalty'
+  | 'stackedPenalty'
   | 'skip'
   | 'reverse'
   | 'wildcard'
@@ -25,6 +27,8 @@ const EVENT_MAPPINGS: Record<GameEvent, { sound: SoundName; haptic: HapticPatter
   cardDraw: { sound: 'cardDraw', haptic: 'light' },
   cardSelect: { sound: 'cardFlip', haptic: 'light' },
   penalty: { sound: 'penalty', haptic: 'heavy' },
+  aceOfSpadesPenalty: { sound: 'aceOfSpadesPenalty', haptic: 'error' },
+  stackedPenalty: { sound: 'stackedPenalty', haptic: 'error' },
   skip: { sound: 'skip', haptic: 'double' },
   reverse: { sound: 'reverse', haptic: 'double' },
   wildcard: { sound: 'wildcard', haptic: 'triple' },

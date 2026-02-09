@@ -3,13 +3,39 @@
 import { useRef, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { useSpring, animated } from '@react-spring/three';
-import { RoundedBox, Text, Float } from '@react-three/drei';
+import { RoundedBox, Text, Float, Html } from '@react-three/drei';
 import * as THREE from 'three';
 import { SUIT_SYMBOLS, SUIT_COLORS } from '@/lib/types';
 
 const CARD_WIDTH = 2.5;
 const CARD_HEIGHT = 3.5;
 const CARD_DEPTH = 0.05;
+
+// iOS-compatible suit symbol using HTML overlay
+function SuitSymbol({
+  symbol,
+  color,
+  fontSize,
+  position = [0, 0, 0],
+}: {
+  symbol: string;
+  color: string;
+  fontSize: string;
+  position?: [number, number, number];
+}) {
+  return (
+    <Html position={position} center distanceFactor={10} transform style={{ pointerEvents: 'none' }}>
+      <span style={{
+        color,
+        fontSize,
+        fontFamily: 'system-ui, -apple-system, sans-serif',
+        lineHeight: 1,
+      }}>
+        {symbol}
+      </span>
+    </Html>
+  );
+}
 
 // Simple 3D card for onboarding
 function OnboardingCard({
@@ -46,15 +72,8 @@ function OnboardingCard({
 
         {/* Front face */}
         <group position={[0, 0, CARD_DEPTH / 2 + 0.01]}>
-          {/* Center symbol */}
-          <Text
-            fontSize={1.2}
-            color={color}
-            anchorX="center"
-            anchorY="middle"
-          >
-            {symbol}
-          </Text>
+          {/* Center symbol - HTML for iOS */}
+          <SuitSymbol symbol={symbol} color={color} fontSize="72px" position={[0, 0, 0.01]} />
           {/* Rank top-left */}
           <Text
             position={[-0.8, 1.2, 0]}
@@ -66,16 +85,8 @@ function OnboardingCard({
           >
             {rank}
           </Text>
-          {/* Suit top-left */}
-          <Text
-            position={[-0.8, 0.7, 0]}
-            fontSize={0.4}
-            color={color}
-            anchorX="center"
-            anchorY="middle"
-          >
-            {symbol}
-          </Text>
+          {/* Suit top-left - HTML for iOS */}
+          <SuitSymbol symbol={symbol} color={color} fontSize="24px" position={[-0.8, 0.7, 0.01]} />
         </group>
 
         {/* Back face */}
@@ -240,22 +251,19 @@ export function WildJackScene() {
         </Float>
       </animated.group>
 
-      {/* Suit options orbiting */}
+      {/* Suit options orbiting - HTML for iOS */}
       {(['hearts', 'diamonds', 'clubs', 'spades'] as const).map((suit, i) => {
         const angle = (i / 4) * Math.PI * 2;
         const x = Math.cos(angle) * 2;
         const z = Math.sin(angle) * 2;
         return (
-          <Text
+          <SuitSymbol
             key={suit}
-            position={[x, -1, z]}
-            fontSize={0.8}
+            symbol={SUIT_SYMBOLS[suit]}
             color={SUIT_COLORS[suit].primary}
-            anchorX="center"
-            anchorY="middle"
-          >
-            {SUIT_SYMBOLS[suit]}
-          </Text>
+            fontSize="48px"
+            position={[x, -1, z]}
+          />
         );
       })}
     </group>

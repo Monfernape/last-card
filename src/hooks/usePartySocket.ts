@@ -53,6 +53,14 @@ export function usePartySocket({ roomCode, onConnect, onDisconnect, onError }: U
     send({ type: 'playAgain' });
   }, [send]);
 
+  const leaveGame = useCallback(() => {
+    send({ type: 'leave' });
+  }, [send]);
+
+  const sendVoiceNote = useCallback((audio: string) => {
+    send({ type: 'voiceNote', audio });
+  }, [send]);
+
   // Connect to PartyKit - only depends on roomCode
   useEffect(() => {
     if (!roomCode) return;
@@ -91,7 +99,7 @@ export function usePartySocket({ roomCode, onConnect, onDisconnect, onError }: U
     socket.addEventListener('message', (event) => {
       try {
         const message: ServerMessage = JSON.parse(event.data);
-        const { setGameState, handleAction } = useGameStore.getState();
+        const { setGameState, handleAction, addRoast, addVoiceNote } = useGameStore.getState();
 
         switch (message.type) {
           case 'state':
@@ -106,8 +114,17 @@ export function usePartySocket({ roomCode, onConnect, onDisconnect, onError }: U
             callbacksRef.current.onError?.(message.message);
             break;
 
+          case 'roast':
+            addRoast(message.roast);
+            break;
+
+          case 'voiceNote':
+            addVoiceNote(message.voiceNote);
+            break;
+
           case 'playerJoined':
           case 'playerLeft':
+          case 'playerForfeited':
             // State update will follow
             break;
         }
@@ -140,6 +157,8 @@ export function usePartySocket({ roomCode, onConnect, onDisconnect, onError }: U
     playCard,
     drawCard,
     playAgain,
+    leaveGame,
+    sendVoiceNote,
     send,
   };
 }

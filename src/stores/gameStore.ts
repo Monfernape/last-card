@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { Card, GameState, GameAction, Suit, Player } from '@/lib/types';
+import { Card, GameState, GameAction, Suit, Player, ServerRoastMessage, ChatMessage, VoiceNoteMessage } from '@/lib/types';
 
 interface GameStore {
   // Connection state
@@ -16,6 +16,18 @@ interface GameStore {
   showSuitPicker: boolean;
   isMyTurn: boolean;
 
+  // Roast and chat state
+  currentRoast: ServerRoastMessage | null;
+  roastQueue: ServerRoastMessage[];
+  chatMessages: ChatMessage[];
+
+  // Voice note state
+  currentVoiceNote: VoiceNoteMessage | null;
+  voiceNoteQueue: VoiceNoteMessage[];
+
+  // Action queue for processing game actions (penalties, etc.)
+  actionQueue: GameAction[];
+
   // Actions
   setConnected: (connected: boolean) => void;
   setPlayerId: (playerId: string) => void;
@@ -25,7 +37,18 @@ interface GameStore {
   selectCard: (card: Card | null) => void;
   setShowSuitPicker: (show: boolean) => void;
   handleAction: (action: GameAction) => void;
+  clearActionQueue: () => void;
   reset: () => void;
+
+  // Roast and chat actions
+  addRoast: (roast: ServerRoastMessage) => void;
+  dismissRoast: () => void;
+  addChat: (chat: ChatMessage) => void;
+  clearChat: (id: string) => void;
+
+  // Voice note actions
+  addVoiceNote: (voiceNote: VoiceNoteMessage) => void;
+  dismissVoiceNote: () => void;
 
   // Derived getters
   getMe: () => Player | null;
@@ -36,13 +59,19 @@ interface GameStore {
 
 const initialState = {
   connected: false,
-  playerId: null,
-  roomCode: null,
-  gameState: null,
-  myCards: [],
-  selectedCard: null,
+  playerId: null as string | null,
+  roomCode: null as string | null,
+  gameState: null as GameState | null,
+  myCards: [] as Card[],
+  selectedCard: null as Card | null,
   showSuitPicker: false,
   isMyTurn: false,
+  currentRoast: null as ServerRoastMessage | null,
+  roastQueue: [] as ServerRoastMessage[],
+  chatMessages: [] as ChatMessage[],
+  currentVoiceNote: null as VoiceNoteMessage | null,
+  voiceNoteQueue: [] as VoiceNoteMessage[],
+  actionQueue: [] as GameAction[],
 };
 
 export const useGameStore = create<GameStore>((set, get) => ({
@@ -74,12 +103,81 @@ export const useGameStore = create<GameStore>((set, get) => ({
   setShowSuitPicker: (show) => set({ showSuitPicker: show }),
 
   handleAction: (action) => {
-    // Handle visual effects, sounds, etc. based on action
-    // This is called when we receive an action from the server
-    console.log('Game action:', action);
+    // Add to queue for UI to process (for sounds, animations, etc.)
+    set((state) => ({
+      actionQueue: [...state.actionQueue, action],
+    }));
   },
 
+  // Clear processed actions from the queue
+  clearActionQueue: () => set({ actionQueue: [] }),
+
   reset: () => set(initialState),
+
+  // Roast management
+  addRoast: (roast) => {
+    const { currentRoast, roastQueue } = get();
+    if (currentRoast) {
+      // Queue if one is already showing
+      set({ roastQueue: [...roastQueue, roast] });
+    } else {
+      // Show immediately
+      set({ currentRoast: roast });
+    }
+  },
+
+  dismissRoast: () => {
+    const { roastQueue } = get();
+    if (roastQueue.length > 0) {
+      // Show next in queue
+      const [next, ...rest] = roastQueue;
+      set({ currentRoast: next, roastQueue: rest });
+    } else {
+      set({ currentRoast: null });
+    }
+  },
+
+  // Chat management
+  addChat: (chat) => {
+    set({ chatMessages: [...get().chatMessages, chat] });
+    // Auto-clear after 4 seconds
+    setTimeout(() => {
+      get().clearChat(chat.id);
+    }, 4000);
+  },
+
+  clearChat: (id) => {
+    set({ chatMessages: get().chatMessages.filter((c) => c.id !== id) });
+  },
+
+  // Voice note management
+  addVoiceNote: (voiceNote) => {
+    const { currentVoiceNote, voiceNoteQueue, playerId } = get();
+
+    // Don't play your own voice notes
+    if (voiceNote.senderId === playerId) {
+      return;
+    }
+
+    if (currentVoiceNote) {
+      // Queue if one is already playing
+      set({ voiceNoteQueue: [...voiceNoteQueue, voiceNote] });
+    } else {
+      // Play immediately
+      set({ currentVoiceNote: voiceNote });
+    }
+  },
+
+  dismissVoiceNote: () => {
+    const { voiceNoteQueue } = get();
+    if (voiceNoteQueue.length > 0) {
+      // Play next in queue
+      const [next, ...rest] = voiceNoteQueue;
+      set({ currentVoiceNote: next, voiceNoteQueue: rest });
+    } else {
+      set({ currentVoiceNote: null });
+    }
+  },
 
   getMe: () => {
     const { gameState, playerId } = get();
@@ -138,3 +236,8 @@ export const useTopCard = () => {
   return discardPile?.[discardPile.length - 1] || null;
 };
 export const useLastAction = () => useGameStore((state) => state.gameState?.lastAction);
+export const useTurnStartTime = () => useGameStore((state) => state.gameState?.turnStartTime ?? 0);
+export const useCurrentRoast = () => useGameStore((state) => state.currentRoast);
+export const useChatMessages = () => useGameStore((state) => state.chatMessages);
+export const useCurrentVoiceNote = () => useGameStore((state) => state.currentVoiceNote);
+export const useActionQueue = () => useGameStore((state) => state.actionQueue);

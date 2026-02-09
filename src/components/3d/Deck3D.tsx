@@ -72,9 +72,9 @@ export function Deck3D({
             castShadow
           >
             <meshStandardMaterial
-              color="#1a1a2e"
-              roughness={0.5}
-              metalness={0.1}
+              color="#2d2b55"
+              roughness={0.4}
+              metalness={0.2}
             />
           </RoundedBox>
         </group>
@@ -82,6 +82,7 @@ export function Deck3D({
 
       {/* Top card - card back design */}
       <group position={[0, 0, stackHeight]}>
+        {/* Card body with brighter color */}
         <RoundedBox
           args={[CARD_WIDTH, CARD_HEIGHT, CARD_DEPTH]}
           radius={0.1}
@@ -89,31 +90,41 @@ export function Deck3D({
           castShadow
         >
           <meshStandardMaterial
-            color="#1e1b4b"
-            roughness={0.4}
-            metalness={0.15}
+            color="#3730a3"
+            roughness={0.3}
+            metalness={0.25}
           />
         </RoundedBox>
 
+        {/* Edge highlight for visibility */}
+        <mesh position={[0, 0, 0]}>
+          <boxGeometry args={[CARD_WIDTH + 0.05, CARD_HEIGHT + 0.05, CARD_DEPTH + 0.02]} />
+          <meshStandardMaterial
+            color="#6366f1"
+            transparent
+            opacity={0.3}
+          />
+        </mesh>
+
         {/* Card back pattern */}
         <group position={[0, 0, CARD_DEPTH / 2 + 0.01]}>
-          {/* Border */}
+          {/* Border ring - brighter */}
           <mesh>
             <ringGeometry args={[Math.min(CARD_WIDTH, CARD_HEIGHT) * 0.35, Math.min(CARD_WIDTH, CARD_HEIGHT) * 0.4, 32]} />
-            <meshStandardMaterial color="#4c1d95" />
+            <meshStandardMaterial color="#7c3aed" emissive="#7c3aed" emissiveIntensity={0.2} />
           </mesh>
 
           {/* Center circle */}
           <mesh>
             <circleGeometry args={[0.3, 32]} />
-            <meshStandardMaterial color="#2d1f5e" />
+            <meshStandardMaterial color="#4338ca" />
           </mesh>
 
-          {/* Logo */}
+          {/* Logo - brighter */}
           <Text
             position={[0, 0, 0.01]}
             fontSize={0.25}
-            color="#8b5cf6"
+            color="#a78bfa"
             anchorX="center"
             anchorY="middle"
           >

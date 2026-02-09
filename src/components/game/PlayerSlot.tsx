@@ -4,15 +4,20 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Player, PLAYER_COLOR_VALUES } from '@/lib/types';
 import { Crown, AlertTriangle } from 'lucide-react';
 
+// Layout position type matching GameBoard3D
+type OpponentPosition = 'top' | 'top-left' | 'top-right' | 'left' | 'right';
+
 interface PlayerSlotProps {
   player: Player;
   isCurrentTurn: boolean;
   position: number;
+  layoutPosition?: OpponentPosition;
 }
 
-export function PlayerSlot({ player, isCurrentTurn, position }: PlayerSlotProps) {
+export function PlayerSlot({ player, isCurrentTurn, position, layoutPosition = 'top' }: PlayerSlotProps) {
   const colorValue = PLAYER_COLOR_VALUES[player.color];
   const isOnLastCard = player.cardCount === 1;
+  const isSidePosition = layoutPosition === 'left' || layoutPosition === 'right';
 
   return (
     <motion.div
@@ -24,7 +29,8 @@ export function PlayerSlot({ player, isCurrentTurn, position }: PlayerSlotProps)
       }}
       transition={{ delay: position * 0.1 }}
       className={`
-        relative flex items-center gap-2 px-3 py-2 rounded-xl
+        relative flex items-center rounded-xl
+        ${isSidePosition ? 'gap-1.5 px-2 py-1.5' : 'gap-2 px-3 py-2'}
         ${isCurrentTurn
           ? 'bg-active/20 ring-2 ring-active shadow-lg shadow-active/30'
           : isOnLastCard
@@ -53,7 +59,8 @@ export function PlayerSlot({ player, isCurrentTurn, position }: PlayerSlotProps)
       {/* Avatar */}
       <div className="relative z-10">
         <motion.div
-          className="w-8 h-8 rounded-full flex items-center justify-center text-white font-bold text-sm shadow-md"
+          className={`rounded-full flex items-center justify-center text-white font-bold shadow-md
+            ${isSidePosition ? 'w-6 h-6 text-xs' : 'w-8 h-8 text-sm'}`}
           style={{ backgroundColor: colorValue }}
           animate={isCurrentTurn ? { scale: [1, 1.1, 1] } : {}}
           transition={{ duration: 1, repeat: Infinity }}
@@ -61,15 +68,17 @@ export function PlayerSlot({ player, isCurrentTurn, position }: PlayerSlotProps)
           {player.name.charAt(0).toUpperCase()}
         </motion.div>
         {player.isHost && (
-          <div className="absolute -top-1 -right-1 w-4 h-4 bg-warning rounded-full flex items-center justify-center">
-            <Crown className="w-2.5 h-2.5 text-white" />
+          <div className={`absolute -top-1 -right-1 bg-warning rounded-full flex items-center justify-center
+            ${isSidePosition ? 'w-3 h-3' : 'w-4 h-4'}`}>
+            <Crown className={isSidePosition ? 'w-2 h-2 text-white' : 'w-2.5 h-2.5 text-white'} />
           </div>
         )}
       </div>
 
       {/* Name and card count */}
       <div className="relative z-10 flex flex-col">
-        <span className={`text-xs font-medium truncate max-w-[60px] ${isCurrentTurn ? 'text-active' : 'text-foreground'}`}>
+        <span className={`font-medium truncate ${isCurrentTurn ? 'text-active' : 'text-foreground'}
+          ${isSidePosition ? 'text-[10px] max-w-[50px]' : 'text-xs max-w-[60px]'}`}>
           {player.name}
         </span>
         <AnimatePresence mode="wait">

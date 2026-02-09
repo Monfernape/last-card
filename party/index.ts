@@ -15,7 +15,11 @@ import {
   PENALTY_2_BASE,
   ACE_OF_SPADES_PENALTY,
   INVALID_PLAY_PENALTY,
+  TIMEOUT_PENALTY,
+  TURN_TIME_LIMIT,
+  VoiceNoteMessage,
 } from "../src/lib/types";
+import { generateRoast, PenaltyReason } from "../src/lib/roasts";
 import {
   createDeck,
   shuffleDeck,
@@ -42,6 +46,7 @@ interface InternalGameState extends Omit<GameState, 'players' | 'discardPile'> {
   players: InternalPlayer[];
   deck: Card[];
   discardPile: Card[];
+  turnTimerId: ReturnType<typeof setTimeout> | null;
 }
 
 export default class LastCardServer implements Party.Server {
@@ -68,6 +73,8 @@ export default class LastCardServer implements Party.Server {
       lastAction: null,
       sessionStats: {},
       gamesPlayed: 0,
+      turnStartTime: 0,
+      turnTimerId: null,
     };
   }
 
@@ -127,6 +134,7 @@ export default class LastCardServer implements Party.Server {
       lastAction: this.state.lastAction,
       sessionStats: this.state.sessionStats,
       gamesPlayed: this.state.gamesPlayed,
+      turnStartTime: this.state.turnStartTime,
     };
   }
 
@@ -150,6 +158,68 @@ export default class LastCardServer implements Party.Server {
           this.state.players.length;
       } while (this.state.players[this.state.currentPlayerIndex].cards.length === 0);
     }
+  }
+
+  // Turn timer management
+  private startTurnTimer() {
+    this.clearTurnTimer();
+    this.state.turnStartTime = Date.now();
+
+    this.state.turnTimerId = setTimeout(() => {
+      this.handleTurnTimeout();
+    }, TURN_TIME_LIMIT);
+  }
+
+  private clearTurnTimer() {
+    if (this.state.turnTimerId) {
+      clearTimeout(this.state.turnTimerId);
+      this.state.turnTimerId = null;
+    }
+  }
+
+  private handleTurnTimeout() {
+    const currentPlayer = this.getCurrentPlayer();
+    if (!currentPlayer || this.state.status !== 'playing') return;
+
+    // Give timeout penalty
+    const penaltyCards = this.drawCardsFromDeck(TIMEOUT_PENALTY);
+    currentPlayer.cards.push(...penaltyCards);
+
+    this.broadcastAction({
+      type: 'timeout_penalty',
+      playerId: currentPlayer.id,
+      penaltyCount: TIMEOUT_PENALTY,
+      penaltyCards: penaltyCards,
+      timestamp: Date.now(),
+    });
+
+    // Broadcast roast for timeout
+    this.broadcastRoast(currentPlayer, null, TIMEOUT_PENALTY, 'timeout');
+
+    // Move to next player
+    this.advancePlayer();
+    this.startTurnTimer();
+    this.sendStateToAll();
+  }
+
+  // Broadcast a roast message to all players
+  private broadcastRoast(
+    targetPlayer: InternalPlayer,
+    sourcePlayer: InternalPlayer | null,
+    penaltyCount: number,
+    reason: PenaltyReason
+  ) {
+    const roast = generateRoast({
+      targetPlayerId: targetPlayer.id,
+      targetPlayerName: targetPlayer.name,
+      sourcePlayerId: sourcePlayer?.id,
+      sourcePlayerName: sourcePlayer?.name,
+      penaltyCount,
+      reason,
+      theme: 'angry', // Always angry mode for maximum humiliation
+    });
+
+    this.broadcast({ type: 'roast', roast });
   }
 
   private drawCardsFromDeck(count: number): Card[] {
@@ -212,6 +282,9 @@ export default class LastCardServer implements Party.Server {
       timestamp: Date.now(),
     });
 
+    // Start turn timer
+    this.startTurnTimer();
+
     return { success: true };
   }
 
@@ -250,8 +323,12 @@ export default class LastCardServer implements Party.Server {
         playerId: player.id,
         card,
         penaltyCount: INVALID_PLAY_PENALTY,
+        penaltyCards: penaltyCards,
         timestamp: Date.now(),
       });
+
+      // Broadcast roast for invalid play
+      this.broadcastRoast(player, null, INVALID_PLAY_PENALTY, 'invalid_play');
 
       return { error: `Invalid play! +${INVALID_PLAY_PENALTY} cards. ${validation.reason}` };
     }
@@ -312,20 +389,26 @@ export default class LastCardServer implements Party.Server {
       });
       this.advancePlayer();
     } else if (isAceOfSpades(card)) {
-      // A♠ - 5 card penalty (unavoidable)
-      this.advancePlayer();
-      const nextPlayer = this.getCurrentPlayer();
-      if (nextPlayer) {
+      // A♠ - 5 card penalty (unavoidable) - penalized player loses their turn
+      this.advancePlayer();  // Move to the player who receives the penalty
+      const penalizedPlayer = this.getCurrentPlayer();
+      if (penalizedPlayer) {
         const penaltyCards = this.drawCardsFromDeck(ACE_OF_SPADES_PENALTY);
-        nextPlayer.cards.push(...penaltyCards);
+        penalizedPlayer.cards.push(...penaltyCards);
         this.broadcastAction({
           type: 'penalty_received',
-          playerId: nextPlayer.id,
+          playerId: penalizedPlayer.id,
           penaltyCount: ACE_OF_SPADES_PENALTY,
+          penaltyCards: penaltyCards,
           card,
           timestamp: Date.now(),
         });
+
+        // Broadcast roast for Ace of Spades
+        this.broadcastRoast(penalizedPlayer, player, ACE_OF_SPADES_PENALTY, 'ace_of_spades');
       }
+      // Advance AGAIN so penalized player doesn't get to play
+      this.advancePlayer();
     } else if (isReverseAce(card)) {
       // A (non-spade) - Reverse direction
       this.state.direction *= -1;
@@ -370,8 +453,12 @@ export default class LastCardServer implements Party.Server {
       const remainingPlayers = this.state.players.filter(p => p.cards.length > 0);
       if (remainingPlayers.length <= 1) {
         this.endGame();
+        return { success: true };
       }
     }
+
+    // Restart turn timer for next player
+    this.startTurnTimer();
 
     return { success: true };
   }
@@ -394,15 +481,20 @@ export default class LastCardServer implements Party.Server {
 
     // If there's a pending penalty, must draw those cards
     if (this.state.pendingPenalty > 0) {
-      const penaltyCards = this.drawCardsFromDeck(this.state.pendingPenalty);
+      const penaltyCount = this.state.pendingPenalty;
+      const penaltyCards = this.drawCardsFromDeck(penaltyCount);
       player.cards.push(...penaltyCards);
 
       this.broadcastAction({
         type: 'penalty_received',
         playerId: player.id,
-        penaltyCount: this.state.pendingPenalty,
+        penaltyCount: penaltyCount,
+        penaltyCards: penaltyCards,
         timestamp: Date.now(),
       });
+
+      // Broadcast roast for stacked penalty
+      this.broadcastRoast(player, null, penaltyCount, 'stacked_penalty');
 
       this.state.pendingPenalty = 0;
       this.advancePlayer();
@@ -421,10 +513,16 @@ export default class LastCardServer implements Party.Server {
       this.advancePlayer();
     }
 
+    // Restart turn timer for next player
+    this.startTurnTimer();
+
     return { success: true };
   }
 
   private endGame() {
+    // Clear turn timer
+    this.clearTurnTimer();
+
     // Add remaining players to rankings (loser is last)
     const remainingPlayers = this.state.players.filter(
       p => p.cards.length > 0 && !this.state.rankings.includes(p.id)
@@ -476,6 +574,80 @@ export default class LastCardServer implements Party.Server {
 
     // Auto-start the new game
     return this.startGame();
+  }
+
+  private handleLeaveGame(playerId: string) {
+    const playerIndex = this.state.players.findIndex(p => p.id === playerId);
+    if (playerIndex === -1) {
+      return { error: 'Player not found' };
+    }
+
+    const player = this.state.players[playerIndex];
+    const wasCurrentPlayer = this.state.currentPlayerIndex === playerIndex;
+    const wasHost = player.isHost;
+
+    if (this.state.status === 'playing') {
+      // Return player's cards to deck and shuffle
+      if (player.cards.length > 0) {
+        this.state.deck.push(...player.cards);
+        this.state.deck = shuffleDeck(this.state.deck);
+      }
+
+      // If it was their turn, clear timer and advance
+      if (wasCurrentPlayer) {
+        this.clearTurnTimer();
+      }
+
+      // Broadcast forfeit message
+      this.broadcast({
+        type: 'playerForfeited',
+        playerId: player.id,
+        playerName: player.name,
+      });
+
+      // Remove player from game
+      this.state.players.splice(playerIndex, 1);
+
+      // Adjust current player index if needed
+      if (wasCurrentPlayer) {
+        // If removed player was current, index now points to next player
+        // But we need to ensure it's valid
+        if (this.state.currentPlayerIndex >= this.state.players.length) {
+          this.state.currentPlayerIndex = 0;
+        }
+        // Find next player with cards
+        const playersWithCards = this.state.players.filter(p => p.cards.length > 0);
+        if (playersWithCards.length > 0) {
+          while (this.state.players[this.state.currentPlayerIndex]?.cards.length === 0) {
+            this.state.currentPlayerIndex =
+              (this.state.currentPlayerIndex + 1) % this.state.players.length;
+          }
+          this.startTurnTimer();
+        }
+      } else if (playerIndex < this.state.currentPlayerIndex) {
+        // Player removed was before current, adjust index
+        this.state.currentPlayerIndex--;
+      }
+
+      // Check if game should end (only 1 player left with cards)
+      const playersWithCards = this.state.players.filter(p => p.cards.length > 0);
+      if (playersWithCards.length <= 1) {
+        this.endGame();
+      }
+    } else {
+      // Waiting or finished - just remove
+      this.state.players.splice(playerIndex, 1);
+    }
+
+    // Reassign host if needed
+    if (wasHost && this.state.players.length > 0) {
+      this.state.players[0].isHost = true;
+    }
+
+    // Remove from session stats
+    delete this.state.sessionStats[playerId];
+
+    return { success: true };
   }
 
   onConnect(conn: Party.Connection) {
@@ -586,6 +758,29 @@ export default class LastCardServer implements Party.Server {
 
       case 'playAgain': {
         result = this.handlePlayAgain(sender.id);
+        break;
+      }
+
+      case 'leave': {
+        result = this.handleLeaveGame(sender.id);
+        break;
+      }
+
+      case 'voiceNote': {
+        const player = this.state.players.find(p => p.id === sender.id);
+        if (player) {
+          this.broadcast({
+            type: 'voiceNote',
+            voiceNote: {
+              id: Math.random().toString(36).slice(2),
+              senderId: sender.id,
+              senderName: player.name,
+              audio: parsed.audio,
+              timestamp: Date.now(),
+            },
+          });
+        }
+        result = { success: true };
         break;
       }
 

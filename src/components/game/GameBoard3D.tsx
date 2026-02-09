@@ -12,12 +12,18 @@ import {
   usePendingPenalty,
   useActiveSuit,
   useDirection,
-  useLastAction,
+  useActionQueue,
+  useTurnStartTime,
+  useCurrentRoast,
+  useCurrentVoiceNote,
 } from '@/stores/gameStore';
 import { PlayerSlot } from './PlayerSlot';
 import { SuitPicker } from './SuitPicker';
 import { GameOverScreen } from '@/components/screens/GameOverScreen';
 import { useToast } from '@/components/ui/Toast';
+import { RoastOverlay } from '@/components/ui/RoastOverlay';
+import { VoiceRecorder } from '@/components/ui/VoiceRecorder';
+import { VoiceNotePlayer } from '@/components/ui/VoiceNotePlayer';
 import { useFeedback } from '@/hooks/useFeedback';
 import { Suit, Card as CardType, SUIT_SYMBOLS } from '@/lib/types';
 import {
@@ -38,6 +44,41 @@ const RAGE_MESSAGES = [
   "Your turn is coming!",
 ];
 
+// Player layout positions based on opponent count
+type OpponentPosition = 'top' | 'top-left' | 'top-right' | 'left' | 'right';
+
+function getOpponentLayout(opponentCount: number): OpponentPosition[] {
+  switch (opponentCount) {
+    case 1:
+      return ['top'];
+    case 2:
+      return ['top-left', 'top-right'];
+    case 3:
+      return ['left', 'top', 'right'];
+    default:
+      return ['top'];
+  }
+}
+
+function getPositionClasses(position: OpponentPosition): string {
+  const baseClasses = 'absolute transition-all duration-300 pointer-events-auto';
+
+  switch (position) {
+    case 'top':
+      return `${baseClasses} top-2 left-1/2 -translate-x-1/2`;
+    case 'top-left':
+      return `${baseClasses} top-2 left-2 sm:left-4`;
+    case 'top-right':
+      return `${baseClasses} top-2 right-2 sm:right-4`;
+    case 'left':
+      return `${baseClasses} left-1 sm:left-2 top-[22%] sm:top-[28%]`;
+    case 'right':
+      return `${baseClasses} right-1 sm:right-2 top-[22%] sm:top-[28%]`;
+    default:
+      return baseClasses;
+  }
+}
+
 // Dynamically import 3D scene to avoid SSR issues
 const Game3DScene = dynamic(
   () => import('@/components/3d/Game3DScene').then((mod) => mod.Game3DScene),
@@ -55,12 +96,16 @@ interface GameBoard3DProps {
   onPlayCard: (cardId: string, declaredSuit?: Suit) => void;
   onDrawCard: () => void;
   onPlayAgain: () => void;
+  onLeaveGame: () => void;
+  onSendVoiceNote: (audio: string) => void;
 }
 
 export function GameBoard3D({
   onPlayCard,
   onDrawCard,
   onPlayAgain,
+  onLeaveGame,
+  onSendVoiceNote,
 }: GameBoard3DProps) {
   const { showToast } = useToast();
   const { trigger: triggerFeedback } = useFeedback();
@@ -75,7 +120,14 @@ export function GameBoard3D({
   const activeSuit = useActiveSuit();
   const direction = useDirection();
   const canPlay = useGameStore((state) => state.canPlay);
-  const lastAction = useLastAction();
+  const actionQueue = useActionQueue();
+  const clearActionQueue = useGameStore((state) => state.clearActionQueue);
+  const turnStartTime = useTurnStartTime();
+  const currentRoast = useCurrentRoast();
+  const dismissRoast = useGameStore((state) => state.dismissRoast);
+  const currentVoiceNote = useCurrentVoiceNote();
+  const dismissVoiceNote = useGameStore((state) => state.dismissVoiceNote);
+  const me = useGameStore((state) => state.getMe);
 
   const [selectedCard, setSelectedCard] = useState<CardType | null>(null);
   const [showSuitPicker, setShowSuitPicker] = useState(false);
@@ -88,7 +140,6 @@ export function GameBoard3D({
   const prevPenalty = useRef(pendingPenalty);
   const prevDirection = useRef(direction);
   const prevCardCount = useRef(myCards.length);
-  const prevActionTimestamp = useRef(lastAction?.timestamp ?? 0);
   const [penaltyCount, setPenaltyCount] = useState(0);
 
   // Rage click tracking
@@ -120,34 +171,46 @@ export function GameBoard3D({
     'invalid_play_penalty',
   ];
 
+  // Process all actions in the queue (handles rapid successive actions)
   useEffect(() => {
-    if (!lastAction) return;
+    if (actionQueue.length === 0) return;
 
-    // Check if this is a new action we haven't processed
-    if (lastAction.timestamp <= prevActionTimestamp.current) return;
-    prevActionTimestamp.current = lastAction.timestamp;
+    // Process each action in the queue
+    actionQueue.forEach((action) => {
+      // Check if this is a penalty action
+      if (PENALTY_ACTION_TYPES.includes(action.type)) {
+        const count = action.penaltyCount || 2;
+        const isMyPenalty = action.playerId === playerId;
 
-    // Check if this is a penalty action targeting the current player
-    if (PENALTY_ACTION_TYPES.includes(lastAction.type) && lastAction.playerId === playerId) {
-      console.log('[GameBoard3D] 🚨 PENALTY ACTION DETECTED:', lastAction.type, 'count:', lastAction.penaltyCount);
+        // Play special sounds for EVERYONE (dramatic effect)
+        if (count === 5) {
+          // Ace of Spades - everyone hears it
+          triggerFeedback('aceOfSpadesPenalty');
+        } else if (count >= 8) {
+          // Heavy stacked 2s - everyone hears it
+          triggerFeedback('stackedPenalty');
+        } else if (isMyPenalty) {
+          // Regular penalty - only victim hears
+          triggerFeedback('penalty');
+        }
 
-      // Camera shake
-      setCameraShake(true);
-      setTimeout(() => setCameraShake(false), 500);
+        // Only shake camera and show reactions for the victim
+        if (isMyPenalty) {
+          setCameraShake(true);
+          setTimeout(() => setCameraShake(false), 500);
 
-      // Set penalty count for intensity
-      const count = lastAction.penaltyCount || 2;
-      setPenaltyCount(count);
+          setPenaltyCount(count);
+          setPenaltyReactionActive(true);
 
-      // Trigger 3D penalty reactions
-      console.log('[GameBoard3D] Triggering penalty reaction, count:', count);
-      setPenaltyReactionActive(true);
-      triggerFeedback('penalty');
+          // Reset after a delay to allow re-triggering
+          setTimeout(() => setPenaltyReactionActive(false), 300);
+        }
+      }
+    });
 
-      // Reset after a delay to allow re-triggering (longer delay for animation to start)
-      setTimeout(() => setPenaltyReactionActive(false), 300);
-    }
-  }, [lastAction, playerId, triggerFeedback]);
+    // Clear the queue after processing
+    clearActionQueue();
+  }, [actionQueue, playerId, triggerFeedback, clearActionQueue]);
 
   // Trigger feedback and visual on direction change
   useEffect(() => {
@@ -289,10 +352,12 @@ export function GameBoard3D({
           deckCount={gameState?.deckCount || 0}
           selectedCardId={selectedCard?.id}
           activeSuit={activeSuit}
+          direction={direction}
           isMyTurn={isMyTurn}
           cameraShake={cameraShake}
           penaltyIntensity={Math.max(pendingPenalty, penaltyCount) / 8}
           penaltyActive={penaltyReactionActive}
+          turnStartTime={turnStartTime}
           onCardClick={handleCardClick}
           onDeckClick={handleDrawCard}
           canPlayCard={canPlay}
@@ -301,18 +366,31 @@ export function GameBoard3D({
 
       {/* 2D Overlay UI - positioned at edges */}
       <div className="relative z-10 flex flex-col h-full pointer-events-none">
-        {/* Top bar - Other players (compact) */}
-        <div className="p-2 pointer-events-auto">
-          <div className="flex justify-center gap-2 flex-wrap">
-            {otherPlayers.map((player, index) => (
-              <PlayerSlot
+        {/* Opponent players - positioned based on count */}
+        <div className="absolute inset-0 pointer-events-none">
+          {otherPlayers.map((player, index) => {
+            const layout = getOpponentLayout(otherPlayers.length);
+            const layoutPosition = layout[index];
+
+            return (
+              <motion.div
                 key={player.id}
-                player={player}
-                isCurrentTurn={players[currentPlayerIndex]?.id === player.id}
-                position={index}
-              />
-            ))}
-          </div>
+                layout
+                initial={{ opacity: 0, scale: 0.8 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.8 }}
+                transition={{ delay: index * 0.1 }}
+                className={getPositionClasses(layoutPosition)}
+              >
+                <PlayerSlot
+                  player={player}
+                  isCurrentTurn={players[currentPlayerIndex]?.id === player.id}
+                  position={index}
+                  layoutPosition={layoutPosition}
+                />
+              </motion.div>
+            );
+          })}
         </div>
 
         {/* Right side - Active suit indicator (when Jack played) */}
@@ -329,54 +407,54 @@ export function GameBoard3D({
           )}
         </AnimatePresence>
 
-        {/* Center - Turn indicator & Penalty */}
-        <div className="flex-1 flex flex-col items-center justify-center gap-2">
-          {/* Direction change animation */}
-          <AnimatePresence>
-            {showDirectionChange && (
+        {/* Direction change animation - centered overlay */}
+        <AnimatePresence>
+          {showDirectionChange && (
+            <motion.div
+              initial={{ opacity: 0, scale: 0.5 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.5 }}
+              className="absolute inset-0 flex items-center justify-center pointer-events-none z-20"
+            >
               <motion.div
-                initial={{ opacity: 0, scale: 0.5 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.5 }}
-                className="absolute inset-0 flex items-center justify-center pointer-events-none z-20"
+                className="flex items-center gap-4 px-6 py-4 bg-surface/90 backdrop-blur-md rounded-2xl shadow-xl border border-active/30"
+                initial={{ y: -20 }}
+                animate={{ y: 0 }}
+                exit={{ y: 20 }}
               >
                 <motion.div
-                  className="flex items-center gap-4 px-6 py-4 bg-surface/90 backdrop-blur-md rounded-2xl shadow-xl border border-active/30"
-                  initial={{ y: -20 }}
-                  animate={{ y: 0 }}
-                  exit={{ y: 20 }}
+                  animate={{ rotate: direction === 1 ? [0, -360] : [0, 360] }}
+                  transition={{ duration: 0.6, ease: "easeOut" }}
                 >
-                  <motion.div
-                    animate={{ rotate: direction === 1 ? [0, -360] : [0, 360] }}
-                    transition={{ duration: 0.6, ease: "easeOut" }}
-                  >
-                    {direction === 1 ? (
-                      <RotateCcw className="w-8 h-8 text-active" />
-                    ) : (
-                      <RotateCw className="w-8 h-8 text-active" />
-                    )}
-                  </motion.div>
-                  <div className="flex flex-col">
-                    <span className="text-lg font-bold text-foreground">Reversed!</span>
-                    <span className="text-sm text-foreground/60">
-                      {direction === 1 ? 'Counter-clockwise' : 'Clockwise'}
-                    </span>
-                  </div>
-                  <motion.div
-                    animate={{ rotate: direction === 1 ? [0, -360] : [0, 360] }}
-                    transition={{ duration: 0.6, ease: "easeOut" }}
-                  >
-                    {direction === 1 ? (
-                      <RotateCcw className="w-8 h-8 text-active" />
-                    ) : (
-                      <RotateCw className="w-8 h-8 text-active" />
-                    )}
-                  </motion.div>
+                  {direction === 1 ? (
+                    <RotateCcw className="w-8 h-8 text-active" />
+                  ) : (
+                    <RotateCw className="w-8 h-8 text-active" />
+                  )}
+                </motion.div>
+                <div className="flex flex-col">
+                  <span className="text-lg font-bold text-foreground">Reversed!</span>
+                  <span className="text-sm text-foreground/60">
+                    {direction === 1 ? 'Counter-clockwise' : 'Clockwise'}
+                  </span>
+                </div>
+                <motion.div
+                  animate={{ rotate: direction === 1 ? [0, -360] : [0, 360] }}
+                  transition={{ duration: 0.6, ease: "easeOut" }}
+                >
+                  {direction === 1 ? (
+                    <RotateCcw className="w-8 h-8 text-active" />
+                  ) : (
+                    <RotateCw className="w-8 h-8 text-active" />
+                  )}
                 </motion.div>
               </motion.div>
-            )}
-          </AnimatePresence>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
+        {/* Turn indicator and penalty warning - fixed at bottom center above cards */}
+        <div className="fixed bottom-[38%] sm:bottom-[42%] left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-2 pointer-events-none">
           {/* Penalty warning */}
           <AnimatePresence>
             {pendingPenalty > 0 && (
@@ -384,7 +462,7 @@ export function GameBoard3D({
                 initial={{ opacity: 0, scale: 0.8 }}
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.8 }}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-danger/90 backdrop-blur-sm rounded-full text-white pointer-events-auto"
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-danger/90 backdrop-blur-sm rounded-full text-white"
               >
                 <AlertTriangle className="w-4 h-4" />
                 <span className="text-sm font-bold">+{pendingPenalty}</span>
@@ -394,8 +472,8 @@ export function GameBoard3D({
 
           {/* Turn indicator */}
           <motion.div
-            animate={{ opacity: isMyTurn ? 1 : 0.5 }}
-            className="text-center bg-surface/40 backdrop-blur-sm px-3 py-1.5 rounded-full pointer-events-auto"
+            animate={{ opacity: isMyTurn ? 1 : 0.6 }}
+            className="text-center bg-surface/40 backdrop-blur-sm px-3 py-1.5 rounded-full"
           >
             {isMyTurn ? (
               <motion.p
@@ -419,6 +497,40 @@ export function GameBoard3D({
         onClose={() => setShowSuitPicker(false)}
         onSelect={handleSuitSelect}
       />
+
+      {/* Roast overlay - shows dramatic penalty messages */}
+      <RoastOverlay
+        roast={currentRoast}
+        onComplete={dismissRoast}
+      />
+
+
+      {/* Voice recorder - bottom left */}
+      <div className="fixed bottom-20 left-4 z-50">
+        <VoiceRecorder
+          onSend={onSendVoiceNote}
+          disabled={gameState?.status !== 'playing'}
+        />
+      </div>
+
+      {/* Voice note player - shows incoming voice notes */}
+      <AnimatePresence>
+        {currentVoiceNote && (
+          <VoiceNotePlayer
+            voiceNote={currentVoiceNote}
+            playerColor={players.find(p => p.id === currentVoiceNote.senderId)?.color}
+            onComplete={dismissVoiceNote}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Leave game button - top left */}
+      <button
+        onClick={onLeaveGame}
+        className="fixed top-3 left-3 z-50 px-3 py-1.5 bg-surface/80 backdrop-blur-sm rounded-lg text-xs text-muted hover:text-foreground hover:bg-surface transition-all"
+      >
+        Leave
+      </button>
     </div>
   );
 }

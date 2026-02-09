@@ -8,6 +8,8 @@ export type SoundName =
   | 'cardDraw'
   | 'cardFlip'
   | 'penalty'
+  | 'aceOfSpadesPenalty'
+  | 'stackedPenalty'
   | 'skip'
   | 'reverse'
   | 'wildcard'
@@ -30,6 +32,8 @@ const SOUND_CONFIGS: Record<SoundName, SoundConfig> = {
   cardDraw: { src: ['/sounds/card-draw.mp3', '/sounds/card-draw.webm'], volume: 0.5 },
   cardFlip: { src: ['/sounds/card-flip.mp3', '/sounds/card-flip.webm'], volume: 0.4 },
   penalty: { src: ['/sounds/penalty.mp3', '/sounds/penalty.webm'], volume: 0.7 },
+  aceOfSpadesPenalty: { src: ['/sounds/ace-penalty.m4a', '/sounds/ace-penalty.mp3'], volume: 0.8 },
+  stackedPenalty: { src: ['/sounds/8-cards-penalty.m4a', '/sounds/8-cards-penalty.mp3'], volume: 0.8 },
   skip: { src: ['/sounds/skip.mp3', '/sounds/skip.webm'], volume: 0.5 },
   reverse: { src: ['/sounds/reverse.mp3', '/sounds/reverse.webm'], volume: 0.5 },
   wildcard: { src: ['/sounds/wildcard.mp3', '/sounds/wildcard.webm'], volume: 0.6 },
@@ -66,8 +70,11 @@ class SoundManager {
     // Try to create audio context for fallback sounds
     try {
       this.audioContext = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
+      if (this.audioContext.state === 'suspended') {
+        this.audioContext.resume();
+      }
     } catch {
-      console.warn('Web Audio API not supported');
+      // Web Audio API not supported
     }
 
     // Preload all sounds
@@ -76,10 +83,6 @@ class SoundManager {
         src: config.src,
         volume: (config.volume || 1.0) * this.volume,
         preload: true,
-        onloaderror: () => {
-          // Sound file not found - will use synthesized fallback
-          console.debug(`Sound ${name} not found, using fallback`);
-        },
       });
       this.sounds.set(name as SoundName, sound);
     });
@@ -109,18 +112,29 @@ class SoundManager {
   private playSynthesized(name: SoundName) {
     if (!this.audioContext || !this.enabled) return;
 
-    const ctx = this.audioContext;
-    const now = ctx.currentTime;
-
     // Resume context if suspended
-    if (ctx.state === 'suspended') {
-      ctx.resume();
+    if (this.audioContext.state === 'suspended') {
+      this.audioContext.resume().then(() => {
+        this.playSynthesizedInternal(name);
+      });
+      return;
     }
 
-    const oscillator = ctx.createOscillator();
-    const gainNode = ctx.createGain();
-    oscillator.connect(gainNode);
-    gainNode.connect(ctx.destination);
+    this.playSynthesizedInternal(name);
+  }
+
+  // Internal synthesized sound implementation
+  private playSynthesizedInternal(name: SoundName) {
+    if (!this.audioContext) return;
+
+    try {
+      const ctx = this.audioContext;
+      const now = ctx.currentTime;
+
+      const oscillator = ctx.createOscillator();
+      const gainNode = ctx.createGain();
+      oscillator.connect(gainNode);
+      gainNode.connect(ctx.destination);
 
     // Different sounds based on type
     switch (name) {
@@ -151,6 +165,34 @@ class SoundManager {
         gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
         oscillator.start(now);
         oscillator.stop(now + 0.3);
+        break;
+
+      case 'aceOfSpadesPenalty':
+        // Dramatic evil sound - descending doom
+        oscillator.type = 'sawtooth';
+        oscillator.frequency.setValueAtTime(400, now);
+        oscillator.frequency.exponentialRampToValueAtTime(80, now + 0.8);
+        oscillator.frequency.setValueAtTime(300, now + 0.9);
+        oscillator.frequency.exponentialRampToValueAtTime(60, now + 1.5);
+        gainNode.gain.setValueAtTime(0.4 * this.volume, now);
+        gainNode.gain.linearRampToValueAtTime(0.5 * this.volume, now + 0.3);
+        gainNode.gain.exponentialRampToValueAtTime(0.01, now + 1.5);
+        oscillator.start(now);
+        oscillator.stop(now + 1.5);
+        break;
+
+      case 'stackedPenalty':
+        // Heavy stacked penalty - multiple hits
+        oscillator.type = 'square';
+        oscillator.frequency.setValueAtTime(150, now);
+        oscillator.frequency.exponentialRampToValueAtTime(50, now + 0.5);
+        oscillator.frequency.setValueAtTime(120, now + 0.6);
+        oscillator.frequency.exponentialRampToValueAtTime(40, now + 1.2);
+        gainNode.gain.setValueAtTime(0.35 * this.volume, now);
+        gainNode.gain.linearRampToValueAtTime(0.4 * this.volume, now + 0.2);
+        gainNode.gain.exponentialRampToValueAtTime(0.01, now + 1.2);
+        oscillator.start(now);
+        oscillator.stop(now + 1.2);
         break;
 
       case 'skip':
@@ -246,6 +288,9 @@ class SoundManager {
         oscillator.start(now);
         oscillator.stop(now + 0.15);
         break;
+    }
+    } catch (err) {
+      console.error('[SoundManager] Error playing synthesized sound:', name, err);
     }
   }
 

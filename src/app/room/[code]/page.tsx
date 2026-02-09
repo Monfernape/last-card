@@ -20,7 +20,7 @@ function RoomContent({ roomCode }: { roomCode: string }) {
 
   const gameState = useGameStore((state) => state.gameState);
 
-  const { isConnecting, join, startGame, playCard, drawCard, playAgain } =
+  const { isConnecting, join, startGame, playCard, drawCard, playAgain, leaveGame, sendVoiceNote } =
     usePartySocket({
       roomCode,
       onConnect: () => {
@@ -36,6 +36,12 @@ function RoomContent({ roomCode }: { roomCode: string }) {
         showToast('error', error);
       },
     });
+
+  // Handle leave game - go back to home
+  const handleLeaveGame = () => {
+    leaveGame();
+    router.push('/');
+  };
 
   // Get player name from sessionStorage
   useEffect(() => {
@@ -82,6 +88,8 @@ function RoomContent({ roomCode }: { roomCode: string }) {
       onPlayCard={playCard}
       onDrawCard={drawCard}
       onPlayAgain={playAgain}
+      onLeaveGame={handleLeaveGame}
+      onSendVoiceNote={sendVoiceNote}
     />
   );
 }

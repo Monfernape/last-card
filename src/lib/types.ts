@@ -40,6 +40,7 @@ export interface GameState {
   lastAction: GameAction | null;
   sessionStats: Record<string, number>; // playerId -> wins
   gamesPlayed: number;
+  turnStartTime: number; // Timestamp when current turn started (for timer)
 }
 
 // Game Actions (for animations/feedback)
@@ -49,6 +50,7 @@ export type GameActionType =
   | 'penalty_received'
   | 'skipped'
   | 'invalid_play_penalty' // Player played wrong card
+  | 'timeout_penalty'      // Player ran out of time
   | 'direction_changed'
   | 'suit_changed'
   | 'last_card' // Player is now on their last card
@@ -61,7 +63,21 @@ export interface GameAction {
   playerId: string;
   card?: Card;
   penaltyCount?: number;
+  penaltyCards?: Card[];  // Actual cards for penalty animation
   newSuit?: Suit;
+  timestamp: number;
+}
+
+// Roast theme type
+export type RoastTheme = 'angry' | 'normal';
+
+// Chat message (ephemeral - no history)
+export interface ChatMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  theme: RoastTheme;
+  message: string;
   timestamp: number;
 }
 
@@ -71,7 +87,32 @@ export type ClientMessage =
   | { type: 'start' }
   | { type: 'play'; cardId: string; declaredSuit?: Suit }
   | { type: 'draw' }
-  | { type: 'playAgain' };
+  | { type: 'playAgain' }
+  | { type: 'leave' }
+  | { type: 'voiceNote'; audio: string }; // Base64 encoded audio
+
+// Roast message from server
+export interface ServerRoastMessage {
+  id: string;
+  targetPlayerId: string;
+  targetPlayerName: string;
+  sourcePlayerId?: string;
+  sourcePlayerName?: string;
+  penaltyCount: number;
+  reason: string;
+  theme: RoastTheme;
+  message: string;
+  timestamp: number;
+}
+
+// Voice note message
+export interface VoiceNoteMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  audio: string; // Base64 encoded audio
+  timestamp: number;
+}
 
 // Server -> Client Messages
 export type ServerMessage =
@@ -79,7 +120,10 @@ export type ServerMessage =
   | { type: 'error'; message: string }
   | { type: 'playerJoined'; player: Player }
   | { type: 'playerLeft'; playerId: string }
-  | { type: 'action'; action: GameAction };
+  | { type: 'playerForfeited'; playerId: string; playerName: string }
+  | { type: 'action'; action: GameAction }
+  | { type: 'roast'; roast: ServerRoastMessage }
+  | { type: 'voiceNote'; voiceNote: VoiceNoteMessage };
 
 // Room Info (for joining)
 export interface RoomInfo {
@@ -107,6 +151,8 @@ export const SPECIAL_CARDS = {
 export const ACE_OF_SPADES_PENALTY = 5;
 export const PENALTY_2_BASE = 2;
 export const INVALID_PLAY_PENALTY = 2; // Penalty for playing wrong card
+export const TIMEOUT_PENALTY = 2;       // Penalty for running out of time
+export const TURN_TIME_LIMIT = 30000;   // 30 seconds per turn
 export const INITIAL_HAND_SIZE = 5;
 export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 4;
