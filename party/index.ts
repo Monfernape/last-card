@@ -390,9 +390,11 @@ export default class LastCardServer implements Party.Server {
       this.advancePlayer();
     } else if (isAceOfSpades(card)) {
       // A♠ - 5 card penalty (unavoidable) - penalized player loses their turn
-      this.advancePlayer();  // Move to the player who receives the penalty
-      const penalizedPlayer = this.getCurrentPlayer();
-      if (penalizedPlayer) {
+      // Calculate next player manually to avoid advancePlayer's early return when only 1 active player
+      const nextPlayerIndex = (this.state.currentPlayerIndex + this.state.direction + this.state.players.length) % this.state.players.length;
+      const penalizedPlayer = this.state.players[nextPlayerIndex];
+
+      if (penalizedPlayer && penalizedPlayer.id !== player.id) {
         const penaltyCards = this.drawCardsFromDeck(ACE_OF_SPADES_PENALTY);
         penalizedPlayer.cards.push(...penaltyCards);
         this.broadcastAction({
@@ -407,7 +409,8 @@ export default class LastCardServer implements Party.Server {
         // Broadcast roast for Ace of Spades
         this.broadcastRoast(penalizedPlayer, player, ACE_OF_SPADES_PENALTY, 'ace_of_spades');
       }
-      // Advance AGAIN so penalized player doesn't get to play
+      // Advance past the penalized player so they don't get to play
+      this.state.currentPlayerIndex = nextPlayerIndex;
       this.advancePlayer();
     } else if (isReverseAce(card)) {
       // A (non-spade) - Reverse direction
