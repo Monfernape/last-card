@@ -390,11 +390,18 @@ export default class LastCardServer implements Party.Server {
       this.advancePlayer();
     } else if (isAceOfSpades(card)) {
       // A♠ - 5 card penalty (unavoidable) - penalized player loses their turn
-      // Calculate next player manually to avoid advancePlayer's early return when only 1 active player
-      const nextPlayerIndex = (this.state.currentPlayerIndex + this.state.direction + this.state.players.length) % this.state.players.length;
+      // Find next player who still has cards (hasn't won yet)
+      let nextPlayerIndex = this.state.currentPlayerIndex;
+      for (let i = 0; i < this.state.players.length; i++) {
+        nextPlayerIndex = (nextPlayerIndex + this.state.direction + this.state.players.length) % this.state.players.length;
+        // Skip players who have already won (no cards left)
+        if (this.state.players[nextPlayerIndex].cards.length > 0) {
+          break;
+        }
+      }
       const penalizedPlayer = this.state.players[nextPlayerIndex];
 
-      if (penalizedPlayer && penalizedPlayer.id !== player.id) {
+      if (penalizedPlayer && penalizedPlayer.id !== player.id && penalizedPlayer.cards.length > 0) {
         const penaltyCards = this.drawCardsFromDeck(ACE_OF_SPADES_PENALTY);
         penalizedPlayer.cards.push(...penaltyCards);
         this.broadcastAction({
@@ -535,10 +542,13 @@ export default class LastCardServer implements Party.Server {
       this.state.rankings.push(player.id);
     }
 
-    // Update session stats - winner gets a point
-    const winnerId = this.state.rankings[0];
-    if (winnerId) {
-      this.state.sessionStats[winnerId] = (this.state.sessionStats[winnerId] || 0) + 1;
+    // Update session stats - position-based scoring (higher is better)
+    // Winner gets (n-1) points, 2nd gets (n-2), ..., loser gets 0
+    const totalPlayers = this.state.rankings.length;
+    for (let i = 0; i < this.state.rankings.length; i++) {
+      const playerId = this.state.rankings[i];
+      const points = totalPlayers - 1 - i; // 1st gets n-1, 2nd gets n-2, etc.
+      this.state.sessionStats[playerId] = (this.state.sessionStats[playerId] || 0) + points;
     }
 
     this.state.gamesPlayed++;
@@ -546,7 +556,7 @@ export default class LastCardServer implements Party.Server {
 
     this.broadcastAction({
       type: 'game_ended',
-      playerId: winnerId,
+      playerId: this.state.rankings[0],
       timestamp: Date.now(),
     });
   }

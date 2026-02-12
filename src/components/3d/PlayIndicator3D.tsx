@@ -179,7 +179,7 @@ export function PlayIndicator3D({
               letterSpacing: '0.5px',
             }}
           >
-            {direction === 1 ? '< CCW' : 'CW >'}
+            {direction === 1 ? 'CW >' : '< CCW'}
           </span>
         </div>
       </Html>

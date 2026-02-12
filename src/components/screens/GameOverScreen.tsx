@@ -138,9 +138,9 @@ export function GameOverScreen({ onPlayAgain }: GameOverScreenProps) {
                     )}
                   </span>
 
-                  {/* Session wins */}
+                  {/* Session score (golf-style: lower is better) */}
                   <span className="text-sm text-foreground/60">
-                    {sessionStats[player.id] || 0} wins
+                    {sessionStats[player.id] || 0} pts
                   </span>
                 </motion.div>
               );
